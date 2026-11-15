@@ -29,6 +29,8 @@ FPV ドローンのゲートに貼る縦縞のマーカーと、機体のカメ�
 テープ3本ぶんの黒・1本ぶんの隙間・1本・隙間・1本です（読むのは比なので、多少ずれても読めます）。
 外側にも1マス以上の白を残してください。
 
+![白い板に黒のテープを貼って作ったゲート](docs/fgm_tape_gate.jpg)
+
 印刷用のファイルは [print/](print/) にあります（Python は要りません）:
 
 - [marker_fgm_left.png](print/marker_fgm_left.png) / [marker_fgm_right.png](print/marker_fgm_right.png): 左右の柱用

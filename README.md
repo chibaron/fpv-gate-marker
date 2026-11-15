@@ -34,6 +34,8 @@ Stick black vinyl tape vertically on a white board or sheet of paper. If one tap
 3 tapes of black, a 1-tape gap, 1 tape, a gap, 1 tape (the right post is the mirror image).
 The detector reads ratios, so small errors are fine. Leave at least one module of white on the outer sides.
 
+![A gate made with black tape on white boards](docs/fgm_tape_gate.jpg)
+
 ### Printing
 
 Ready-to-print files are in [print/](print/) (no Python needed):
