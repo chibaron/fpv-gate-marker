@@ -88,6 +88,8 @@ python tools/bench.py --videos a.mp4        # ArUco との比較（処理時間�
 カメラ（または動画ファイル）の映像を検出器に通して、ラップを計ります。ゲートが「見えた」→「見えない」になって
 100ms 見えないままなら1回の通過で、通過の時刻は最後に見えたフレームの時刻です。通過のたびに beep が鳴ります（`--no-beep` で鳴らさない）。
 
+[![ラップタイマーの動画（YouTube）](https://img.youtube.com/vi/x-1jFKMUMiM/hqdefault.jpg)](https://www.youtube.com/watch?v=x-1jFKMUMiM)
+
 ```
 python tools/laptimer.py                    # カメラを探し、複数あれば選ぶ。プレビューの窓（q で終わる、r でラップを消す）
 python tools/laptimer.py --camera 1         # カメラ 1（アナログ映像のキャプチャー機器など）

@@ -95,6 +95,8 @@ python tools/bench.py --videos a.mp4        # comparison with ArUco (speed, dete
 Runs a camera (or video file) through the detector and times laps. A pass is counted when the gate goes from visible
 to not visible for 100 ms; the pass time is the last frame the gate was visible. Each pass beeps (`--no-beep` to turn it off).
 
+[![Lap timer demo (YouTube)](https://img.youtube.com/vi/x-1jFKMUMiM/hqdefault.jpg)](https://www.youtube.com/watch?v=x-1jFKMUMiM)
+
 ```
 python tools/laptimer.py                    # find cameras, choose one if several; preview window (q quit, r reset laps)
 python tools/laptimer.py --camera 1         # camera 1, e.g. an analog video capture device
