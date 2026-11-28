@@ -14,7 +14,7 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from fgm import FGM_LEFT, FGM_RIGHT, FgmDetector   # noqa: E402
+from fgm import FGM_LEFT, FGM_RIGHT, FgmDetector, crop_aspect   # noqa: E402
 from fgm.markers import fgm_marker, gate_ring_image, gate_ring_pages, write_markers  # noqa: E402
 
 
@@ -104,7 +104,7 @@ def test_tol():
     assert found(0, 0.0)
     assert found(3, 0.25) and not found(4, 0.25)      # 3 px = 0.25 module exactly / 3px がちょうど 0.25 マス
     assert found(4, 0.5) and found(6, 0.5) and not found(7, 0.5)
-    assert FgmDetector().tol == 0.25 and FgmDetector(tol=0.5).tol == 0.5
+    assert FgmDetector().tol == 0.35 and FgmDetector(tol=0.5).tol == 0.5
     try:
         FgmDetector(tol=-1)
         assert False
@@ -125,6 +125,39 @@ def test_hysteresis():
     assert det.detect(frame_with_fgm()).visible
     det.reset()
     assert not det.detect(frame_with_fgm(left=False)).visible
+
+
+def test_center():
+    """A gate whose center is outside the middle third of the width does not turn visible (seen at the edge of the
+    frame, not flown through). Once visible, it stays visible when the gate moves to the edge as you approach.
+
+    中心が幅の中央 1/3 から外れたゲートは「見えた」にしない（画面の端に見えるだけで通らない）。
+    いったん見えたら、近づいてゲートが端へ動いても「見えた」のまま。"""
+    det = FgmDetector()
+    edge = frame_with_fgm(xs=(60, 190))                               # gate center x = 125 < 640 / 3 / ゲートの中心 x = 125
+    assert not det.detect(edge).visible
+    assert not det.detect(frame_with_fgm(xs=(450, 580))).visible     # right edge / 右の端
+    assert det.detect(frame_with_fgm(xs=(160, 300))).visible         # center x = 230, inside / 中心 230、内側
+    assert det.detect(edge).visible                                   # already visible / もう見えている
+    assert FgmDetector(center=1).detect(edge).visible                 # no center condition / 中央の条件なし
+    for bad in (0, 1.5):
+        try:
+            FgmDetector(center=bad)
+            assert False
+        except ValueError:
+            pass
+
+
+def test_crop_aspect():
+    """crop_aspect cuts the 4:3 center out of a 16:9 frame and leaves narrower frames as they are.
+
+    crop_aspect は 16:9 のフレームから中央の 4:3 を切り出し、それより狭いフレームはそのまま。"""
+    f = np.zeros((720, 1280, 3), np.uint8)
+    f[:, 160:1120] = 255
+    c = crop_aspect(f)
+    assert c.shape == (720, 960, 3) and c.min() == 255
+    g = np.zeros((480, 640), np.uint8)
+    assert crop_aspect(g) is g
 
 
 def test_gate_ring():

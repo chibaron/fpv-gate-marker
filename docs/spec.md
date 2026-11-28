@@ -50,19 +50,32 @@ Concentric stripes along the ring of a round gate. From outside to inside:
 The input is one frame (grayscale, or color converted to grayscale; only the lines in (1) need to be converted).
 Let `h` be its height and `w` its width. Pixel values are integers from 0 to 255.
 
+If the picture is 4:3 but recorded in a 16:9 frame with black bars on both sides (e.g. HDZero goggle recordings),
+cut out the 4:3 center before resizing (`crop_aspect` in the Python implementation). Resizing the whole frame to
+640×480 squeezes the picture horizontally to half its width, so the stripes of distant markers merge and OSD characters
+look like stripes.
+
 ### 2.1 Parameters
 
 | Name | Default | Meaning |
 | --- | --- | --- |
 | `line_step` | 4 | Read every `line_step`-th pixel row |
 | `min_lines` | 3 | A marker needs this many consecutive lines |
-| `min_size_pct` | 5.0 | Minimum FGM width (7 black modules) as % of frame height |
-| `tol` | 0.25 | Tolerance of the stripe spacing, in modules (`FGM_TOL`) |
+| `min_size_pct` | 4.0 | Minimum FGM width (7 black modules) as % of frame height (`FGM_MIN_SIZE_PCT`) |
+| `tol` | 0.35 | Tolerance of the stripe spacing, in modules (`FGM_TOL`) |
+| `center` | 1/3 | To turn visible, the gate center must be in this middle fraction of the frame width (`FGM_CENTER`; 1 = anywhere) |
 
-`tol` trades false positives against small markers. With 0.5, OSD characters (such as "CRASH FLIP" after a crash, or
-the statistics screen after landing) matched as a left and right pair: 12 false passes in two practice videos with
-markers (about 6 minutes). With 0.25, all 14 real passes were still read and there were no false passes. Smaller values
-make small (distant) markers harder to read: a module there is only about 3 pixels, so `tol × u` is under one pixel.
+`min_size_pct` and `tol` trade early (distant) detection against false positives. Smaller `min_size_pct` and larger
+`tol` read a gate from further away, but also read OSD characters and gates the drone does not fly through.
+`center` removes the second kind (see 3.2). The defaults were chosen on real flight videos (3.2):
+
+- With the whole 16:9 frame squeezed to 640×480, `tol` 0.5 matched OSD characters (such as "CRASH FLIP" after a crash,
+  or the statistics screen after landing) as a left and right pair (12 false passes in about 6 minutes), so `tol` was
+  0.25 with `min_size_pct` 5. With the 4:3 center cut out and `min_size_pct` 4, OSD characters did not match even at 0.5
+  (4.6 minutes of recordings without the gate, mostly on the ground and in menus).
+- With the 4:3 center, `min_size_pct` 4 and `tol` 0.35, a gate approached at a tilt was read about 0.4 s earlier
+  than with 5 and 0.25, but gates seen at the edge of the frame (far away, or from the side while flying past) gave
+  8 false laps in 37 minutes. `center` 1/3 removed 7 of them without losing real passes.
 
 ### 2.2 Constants
 
@@ -104,8 +117,8 @@ make small (distant) markers harder to read: a module there is only about 3 pixe
 Dividing by u in 5 and 6 makes exact boundary cases depend on rounding, so multiply both sides by
 `s = p0 + p1 + p2 + p3` and compare using `d = e4 − e0`: 5 becomes
 `|s × (e(j+2) − e(j)) − (p(j) + p(j+1)) × d| ≤ tol × d`, and 6 becomes `s × quiet zone ≥ tol × d`
-(the left sides are integers; with the default 0.25, `tol × d` is a multiple of 0.25, so it is exact in floating point
-too. A value such as 0.3 is not exact in binary, so exact boundary cases may differ between implementations).
+(the left sides are integers. When `tol` is a multiple of 0.25, `tol × d` is exact in floating point. The default 0.35
+is not exact in binary, so exact boundary cases may differ between implementations).
 
 **(4) Chaining vertically into one marker** (left and right separately; candidates are visited in line order,
 then by x0 within a line)
@@ -127,6 +140,8 @@ satisfies:
 - `max(L.W, R.W) ≤ FGM_PAIR_SIZE × min(L.W, R.W)`
 - `R.x0 − L.x1 ≥ FGM_PAIR_GAP × (L.W + R.W) / 2` (left is to the left of right and they are not touching;
   this removes adjacent matches such as OSD characters)
+- `|(L.x0 + L.x1 + R.x0 + R.x1) / 4 − w / 2| ≤ center × w / 2` (the gate center is in the middle of the frame;
+  this removes gates at the edge of the frame that the drone does not fly through)
 
 **(6) Visible / not visible** (keeps the previous frame's state `seen`, initially false)
 - If "both left and right are visible", `seen = true`.
@@ -134,7 +149,8 @@ satisfies:
 - Otherwise (only one side, or no valid pair), keep the previous frame's value.
 - `seen` is the result for the frame.
 
-In other words, seeing only one side while not visible does not make it visible. Once visible, it stays visible until
+In other words, seeing only one side while not visible does not make it visible. The `center` condition is checked
+only to turn visible: while visible, the gate may move to the edge of the frame as the drone approaches it. Once visible, it stays visible until
 both sides are gone. When approaching a gate, one side leaves the frame first; that is not a pass — the pass happens
 when the last marker disappears. Because it keeps state, **create one detector per video stream (camera)**,
 and call `reset()` when the stream switches.
@@ -145,10 +161,13 @@ and call `reset()` when the stream switches.
 - `corners`, `ids`: the corners of each FGM found and `"L"` / `"R"` (reported even for one side only; used to draw
   frames when setting up gates).
 
-## 3. Performance (`tools/bench.py`)
+## 3. Performance
+
+### 3.1 Synthetic video (`tools/bench.py`)
 
 Compared with ArUco (DICT_4X4_50, IDs 0–3). Sizes are matched by the width of the black part (one side for ArUco,
-7 black modules for FGM), with default settings.
+7 black modules for FGM), with the default settings at the time (`min_size_pct` 5, `tol` 0.25, before `center` was added; the gates in the
+synthetic video are near the middle of the frame).
 
 - Processing time (640×480, per frame): on synthetic video with markers, ArUco about 13 ms, FGM about 2 ms; without
   markers, ArUco about 1.4 ms, FGM about 0.5 ms. On FPV practice videos, ArUco 4.8 ms and FGM 2.5 ms on average
@@ -168,4 +187,32 @@ Compared with ArUco (DICT_4X4_50, IDs 0–3). Sizes are matched by the width of 
 Why it is robust to analog video: interlace combing does not matter within a single line because a line belongs to one
 field. Noise on a line only costs one readable line. It is also robust to vertical motion blur.
 
-The detection rate on video of real FGM markers has not been measured yet.
+### 3.2 Real flight videos
+
+12 HDZero goggle recordings (37 minutes, several pilots flying at the same time) of a course with a gate marked with FGM.
+The pilot was using a lap timer app with this detector, and its lap sound is faintly audible in the recordings.
+The sound was found by normalized cross-correlation with the sound file (600–1800 Hz; about 0.6–0.7 at a lap sound,
+under 0.2 elsewhere) and used as the reference: 79 lap sounds matched a pass of this pilot (the others were other
+pilots' laps). A detector pass and a lap sound are the same pass if the sound is 0.7 s before to 1.0 s after the pass
+(the app's receiver video differs from the recording). A pass with no lap sound that is more than 10 s (the app's
+minimum lap) after the previous counted pass is a false lap.
+
+| Input, settings | Passes with a lap sound (of 79) | False laps |
+| --- | --- | --- |
+| Whole frame squeezed to 640×480, `min_size_pct` 5, `tol` 0.25, no `center` | 76 | 0 |
+| 4:3 center, `min_size_pct` 4, `tol` 0.35, no `center` | 79 | 8 |
+| 4:3 center, `min_size_pct` 4, `tol` 0.35, `center` 1/3 (defaults) | 78 | 1 |
+| Same, but each of L and R (not the gate center) must be in the middle third | 75 | 0 |
+
+- The false laps without `center` were all the FGM gate seen at the edge of the frame: far away, or from the side right
+  after takeoff or while flying past it. In most of them the pair was made with the stripes of the gate's bottom bar.
+- The pass missed with `center` was a gate at the right edge of the frame that the app counted as the start; the drone
+  flew past it and went through the gate 2.3 s later, so ignoring it is probably right.
+- The remaining false lap: the drone was steeply banked and the gate was at the bottom right, so the center of the
+  tilted pair fell in the middle.
+- Requiring each marker in the middle third loses passes, because when the gate is first read close up the posts are
+  already outside the middle third.
+- One gate approached at a tilt (25–40°) with the posts about 20 px wide: visible 0.43 s earlier with the defaults than
+  with the old settings, at which it was only read through the bottom bar stripes 0.2 s before the pass.
+- On 12 recordings without the gate in view (4.6 minutes, mostly on the ground and in menus), there were no false
+  passes with the defaults.

@@ -29,7 +29,7 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from fgm import FGM_LEFT, FGM_RIGHT, FGM_TOL, FgmDetector  # noqa: E402
+from fgm import FGM_LEFT, FGM_RIGHT, FGM_TOL, FgmDetector, crop_aspect  # noqa: E402
 from fgm.markers import fgm_marker, gate_ring_image  # noqa: E402
 
 W, H = 640, 480
@@ -187,10 +187,10 @@ def speed(det, frames, repeat=1):
     return (time.perf_counter() - t) / (repeat * len(frames)) * 1000
 
 
-def video_frames(path, fps=30):
-    """Read a video as 640x480 at about 30 fps.
+def video_frames(path, fps=30, crop=None):
+    """Read a video as 640x480 at about 30 fps. With crop (width / height), cut the center to that aspect first.
 
-    動画を 640×480・30fps 相当で読む。"""
+    動画を 640×480・30fps 相当で読む。crop（幅 / 高さ）があれば、先に中央をその比に切り出す。"""
     c = cv2.VideoCapture(path)
     step = max(1, round((c.get(cv2.CAP_PROP_FPS) or fps) / fps))
     i = 0
@@ -200,17 +200,19 @@ def video_frames(path, fps=30):
             return
         i += 1
         if i % step == 0:
+            if crop:
+                f = crop_aspect(f, crop)
             yield cv2.cvtColor(cv2.resize(f, (W, H)), cv2.COLOR_BGR2GRAY)
 
 
-def false_positives(dets, videos, save_dir=None):
+def false_positives(dets, videos, save_dir=None, crop=None):
     stats = {k: {"frames": 0, "visible": 0, "passes": 0, "ms": 0.0} for k in dets}
     for path in videos:
         timers = {k: PassCounter(100) for k in dets}
         for det in dets.values():
             if hasattr(det, "reset"):
                 det.reset()
-        for n, f in enumerate(video_frames(path)):
+        for n, f in enumerate(video_frames(path, crop=crop)):
             for k, det in dets.items():
                 t = time.perf_counter()
                 d = det.detect(f)
@@ -238,6 +240,8 @@ def main():
     p.add_argument("--trials", type=int, default=10, help="trials per condition for the detection rate")
     p.add_argument("--save", help="folder to save falsely detected frames")
     p.add_argument("--tol", type=float, default=FGM_TOL, help="FgmDetector tol (tolerance in modules)")
+    p.add_argument("--crop", action="store_true",
+                   help="cut the center of the videos to 4:3 (4:3 picture recorded in a 16:9 frame, e.g. HDZero)")
     a = p.parse_args()
     if a.save:
         os.makedirs(a.save, exist_ok=True)
@@ -278,7 +282,7 @@ def main():
     if a.videos:
         print("\n== False positives (videos without markers) ==")
         fp_dets = {"ArUco": MarkerDetector(), "FGM": FgmDetector(tol=a.tol)}
-        st = false_positives(fp_dets, a.videos, a.save)
+        st = false_positives(fp_dets, a.videos, a.save, 4 / 3 if a.crop else None)
         for k, s in st.items():
             mins = s["frames"] / 30 / 60
             print(f"  {k:6s} {s['frames']} frames ({mins:.1f} min): visible {s['visible']} frames"

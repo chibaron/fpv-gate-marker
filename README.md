@@ -73,8 +73,12 @@ d.corners, d.ids                    # corners of each FGM found, and "L" / "R" (
 | --- | --- | --- |
 | `line_step` | 4 | Read every Nth pixel row |
 | `min_lines` | 3 | Number of consecutive rows needed to accept a marker |
-| `min_size_pct` | 5.0 | Minimum marker width (black part) as % of frame height. Ignores distant gates |
-| `tol` | 0.25 | Tolerance of the stripe spacing, in modules. Smaller means fewer false positives (OSD characters etc.) but small markers become harder to read |
+| `min_size_pct` | 4.0 | Minimum marker width (black part) as % of frame height. Ignores distant gates |
+| `tol` | 0.35 | Tolerance of the stripe spacing, in modules. Smaller means fewer false positives (OSD characters etc.) but small markers become harder to read |
+| `center` | 1/3 | To turn visible, the gate center must be in this middle fraction of the frame width. Ignores gates at the edge of the frame that you fly past (1 = anywhere) |
+
+If the picture is 4:3 inside a 16:9 frame with black bars (e.g. HDZero goggle recordings), cut out the center with
+`fgm.crop_aspect(frame)` before resizing. Squeezing the whole frame makes the stripes hard to read.
 
 For small images such as 640×480, OpenCV runs faster with a single thread (`cv2.setNumThreads(1)`).
 This is a process-wide setting, so the detector does not change it.
@@ -108,7 +112,8 @@ Passes within 2 s of the previous one are ignored (`--min-lap`; lower it for fas
 The window shows the detected markers (L / R), whether the gate is visible, the current lap, detection time and
 the last 10 laps (best in yellow). Press q / Esc to quit and print a summary, r to reset laps.
 When several cameras are found, a window shows live video from each; press its number to choose.
-Frames are resized to 640×480 before detection (`--size none` keeps the original). See `--help` for the other options.
+Frames are resized to 640×480 before detection (`--size none` keeps the original). For a 4:3 picture in a 16:9
+recording (HDZero goggles), add `--crop 4:3`. See `--help` for the other options.
 
 ## License
 

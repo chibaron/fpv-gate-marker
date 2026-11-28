@@ -20,7 +20,11 @@ except ImportError as e:
 # 黒白の幅を左から並べたもの（マス）。黒から始まる。外側に白1以上の余白
 FGM_LEFT = (3, 1, 1, 1, 1)    # left post, thick black on the outside (left) / ゲート左の柱。太い黒が外側（左）
 FGM_RIGHT = (1, 1, 1, 1, 3)   # right post, thick black on the outside (right) / ゲート右の柱。太い黒が外側（右）
-FGM_TOL = 0.25                # default tolerance in modules (FgmDetector tol) / 1マスに対する許容誤差の既定値（FgmDetector の tol）
+FGM_TOL = 0.35                # default tolerance in modules (FgmDetector tol) / 1マスに対する許容誤差の既定値（FgmDetector の tol）
+FGM_MIN_SIZE_PCT = 4.0        # default minimum FGM width, % of frame height / FGM の幅の最小の既定値（フレーム高さに対する %）
+# Default for FgmDetector center: to turn visible, the gate center must be in the middle 1/3 of the frame width
+# FgmDetector の center の既定値。「見えた」になるには、ゲートの中心が画面の幅の中央 1/3 にあること
+FGM_CENTER = 1 / 3
 FGM_MAX_GAP = 1               # unreadable scan lines allowed in a vertical chain / 縦に続いているとみなすとき、読めなくてもよい走査線の数
 # Vertical extent must be at least this times the width (rejects short matches such as OSD characters or one ArUco module)
 # 縦に続いた長さが幅のこの倍以上（OSD の文字や ArUco の1マス分だけの一致を除く）
@@ -107,38 +111,66 @@ def _find_patterns(black: np.ndarray, min_width: float, patterns, tol: float = F
     return out
 
 
+def crop_aspect(frame: np.ndarray, aspect: float = 4 / 3) -> np.ndarray:
+    """Cut the center of a frame that is wider than `aspect` (width / height) to that aspect.
+    For a 4:3 picture recorded in a 16:9 frame with black bars on both sides (e.g. HDZero goggle recordings):
+    resizing the whole frame to 640x480 squeezes the picture horizontally and the stripes become hard to read.
+    Frames that are not wider than `aspect` are returned as they are.
+
+    `aspect`（幅 / 高さ）より横に長いフレームの中央を、その比に切り出す。
+    16:9 のフレームの左右に黒い帯を付けて 4:3 の絵を録ったもの（HDZero のゴーグルの録画など）に使う。
+    フレーム全体を 640×480 に縮めると絵が横に潰れ、縞が読みにくくなる。
+    `aspect` より横に長くないフレームはそのまま返す。"""
+    h, w = frame.shape[:2]
+    cw = int(round(h * aspect))
+    if cw >= w:
+        return frame
+    x = (w - cw) // 2
+    return frame[:, x:x + cw]
+
+
 class FgmDetector:
     """Finds a left and right pair of FpvGateMarkers (FGM) on sparse scan lines.
 
     On each scan line it looks for black/white runs matching the ratios. If a match continues at the same
     position on at least `min_lines` scan lines and its extent is at least FGM_MIN_HEIGHT times its width,
-    it is one marker. When both are seen, left to the left of right and not touching, the gate is
-    "visible". Once visible, it stays visible until both sides are gone (one side leaving the frame as you
+    it is one marker. When both are seen, left to the left of right and not touching, and the gate center
+    (midpoint of the two markers) is in the middle `center` of the frame width, the gate is "visible".
+    The center condition ignores gates seen at the edge of the frame (far away, or from the side while flying
+    past) that the drone does not fly through. Once visible, it stays visible until both sides are gone (one side leaving the frame as you
     approach is not a pass). Create one per video stream (camera); it keeps state from the previous frame.
     A round gate ring (fgm.markers.gate_ring_pages) is read too, because a horizontal line through its center
     crosses the same patterns on the left and right.
     `tol` is how far (in modules) the stripe spacing may differ from the ratios. Smaller rejects more false
     matches such as OSD characters, but small (distant) markers become harder to read.
+    With `center` = 1 there is no center condition (a gate anywhere in the frame turns visible).
 
     左右2枚の FpvGateMarker（FGM）を、間引いた走査線で探す。
 
     走査線ごとに黒白の並びが比率に合う所を探し、`min_lines` 本以上の走査線で同じ位置に
     続いていて、その長さが幅の FGM_MIN_HEIGHT 倍以上なら1枚のマーカーとする。
-    左が右より左に、くっつかずに離れて、両方見えたら「見えた」。いったん見えたら、
+    左が右より左に、くっつかずに離れて両方見え、ゲートの中心（左右のマーカーの中点）が画面の幅の
+    中央 `center` にあれば「見えた」。中央の条件で、画面の端に見えるだけで通らないゲート
+    （遠くのゲートや、横を通り過ぎるときに横から見えるゲート）を除く。いったん見えたら、
     左右の両方とも見えなくなるまで「見えた」のまま（近づいて片方が画面から出ても通過にしない）。
     映像（カメラ）ごとに1つ作る（前のフレームの状態を持つ）。
     円形ゲートの輪（fgm.markers.gate_ring_pages）も、中心を通る横線の左右がこの並びになるので読める。
     `tol` は縞の間隔が比からどれだけずれてよいか（マス）。小さいほど OSD の文字などの誤検出が減るが、
     小さく（遠くに）写ったマーカーは読みにくくなる。
+    `center` が 1 なら中央の条件は無い（画面のどこにゲートがあっても「見えた」になる）。
     """
 
-    def __init__(self, line_step: int = 4, min_lines: int = 3, min_size_pct: float = 5.0, tol: float = FGM_TOL):
+    def __init__(self, line_step: int = 4, min_lines: int = 3, min_size_pct: float = FGM_MIN_SIZE_PCT,
+                 tol: float = FGM_TOL, center: float = FGM_CENTER):
         self.line_step = max(1, int(line_step))
         self.min_lines = max(1, int(min_lines))
         self.min_size_pct = float(min_size_pct)
         self.tol = float(tol)
         if not self.tol >= 0:
             raise ValueError(f"tol must be 0 or more: {tol}")
+        self.center = float(center)
+        if not 0 < self.center <= 1:
+            raise ValueError(f"center must be more than 0 and at most 1: {center}")
         self.seen = False    # True from when both sides are seen until both are gone / 左右両方が見えてから、両方とも見えなくなるまで True
 
     def reset(self) -> None:
@@ -155,21 +187,26 @@ class FgmDetector:
             for c in chains:
                 corners.append(c["pts"])
                 ids.append(name)
-        if any(self._is_gate(l, r) for l in found["L"] for r in found["R"]):
+        w = frame.shape[1]
+        if any(self._is_gate(l, r, w) for l in found["L"] for r in found["R"]):
             self.seen = True
         elif not ids:
             self.seen = False
         return Detection(self.seen, corners, ids)
 
-    @staticmethod
-    def _is_gate(left: dict, right: dict) -> bool:
-        """Whether a left and right FGM look like one gate. Rejects adjacent matches such as OSD characters.
+    def _is_gate(self, left: dict, right: dict, w: int) -> bool:
+        """Whether a left and right FGM look like one gate in front of the drone. Rejects adjacent matches such as
+        OSD characters, and gates whose center is outside the middle `center` of the frame width `w`.
 
-        左右の FGM が1つのゲートに見えるか。OSD の文字のように隣り合った一致を除く。"""
+        左右の FGM が機体の前にある1つのゲートに見えるか。OSD の文字のように隣り合った一致と、
+        中心が画面の幅 `w` の中央 `center` から外れたゲートを除く。"""
         wl, wr = left["width"], right["width"]
         if max(wl, wr) > FGM_PAIR_SIZE * min(wl, wr):
             return False
-        return right["x0"] - left["x1"] >= FGM_PAIR_GAP * (wl + wr) / 2
+        if right["x0"] - left["x1"] < FGM_PAIR_GAP * (wl + wr) / 2:
+            return False
+        cx = (left["x0"] + left["x1"] + right["x0"] + right["x1"]) / 4
+        return abs(cx - w / 2) <= self.center * w / 2
 
     def _chains(self, cands: list, ys: np.ndarray) -> list:
         """Chain vertically continuing candidates and return those with at least min_lines lines.

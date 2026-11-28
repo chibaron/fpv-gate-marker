@@ -5,6 +5,7 @@
     python tools/laptimer.py --list-cameras       # list the cameras found
     python tools/laptimer.py --camera a.mp4       # a video file (times follow the video's own clock)
     python tools/laptimer.py --camera a.mp4 --headless --log laps.csv
+    python tools/laptimer.py --camera hdz_0001.mp4 --crop 4:3   # 4:3 picture in a 16:9 recording (HDZero goggles)
 
 A pass is counted when the gate goes from visible to not visible and stays not visible for --flicker-ms.
 The pass time is the last frame the gate was visible. Laps are the times between passes; the first pass starts
@@ -21,6 +22,7 @@ its number (with --headless, type the number in the terminal).
     python tools/laptimer.py --list-cameras       # 見つかったカメラを並べる
     python tools/laptimer.py --camera a.mp4       # 動画ファイル（時刻は動画の中の時間）
     python tools/laptimer.py --camera a.mp4 --headless --log laps.csv
+    python tools/laptimer.py --camera hdz_0001.mp4 --crop 4:3   # 16:9 の録画に入った 4:3 の絵（HDZero のゴーグル）
 
 ゲートが「見えた」→「見えない」になり、--flicker-ms のあいだ見えないままなら1回の通過とする。
 通過の時刻は、最後に見えたフレームの時刻。ラップは通過と通過の間で、最初の通過で計り始める。
@@ -41,7 +43,7 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from fgm import FGM_TOL, FgmDetector  # noqa: E402
+from fgm import FGM_CENTER, FGM_MIN_SIZE_PCT, FGM_TOL, FgmDetector, crop_aspect  # noqa: E402
 
 COLORS = {"L": (255, 200, 0), "R": (255, 0, 255)}   # BGR: left cyan-ish, right magenta / 左は水色、右は紫
 
@@ -222,12 +224,17 @@ def main(argv=None):
     p.add_argument("--list-cameras", action="store_true", help="list the cameras found and exit")
     p.add_argument("--size", default="640x480",
                    help="resize frames to WxH before detection (default 640x480; 'none' keeps the original)")
+    p.add_argument("--crop", default="none",
+                   help="cut the center of wider frames to this aspect before resizing, e.g. 4:3 for a 4:3 picture "
+                        "recorded in a 16:9 frame with black bars (default none)")
     p.add_argument("--flicker-ms", type=float, default=100, help="not-visible time that confirms a pass (ms)")
     p.add_argument("--min-lap", type=float, default=2.0, help="ignore passes closer than this to the previous (s)")
     p.add_argument("--line-step", type=int, default=4, help="FgmDetector line_step")
     p.add_argument("--min-lines", type=int, default=3, help="FgmDetector min_lines")
-    p.add_argument("--min-size-pct", type=float, default=5.0, help="FgmDetector min_size_pct")
+    p.add_argument("--min-size-pct", type=float, default=FGM_MIN_SIZE_PCT, help="FgmDetector min_size_pct")
     p.add_argument("--tol", type=float, default=FGM_TOL, help="FgmDetector tol (tolerance in modules)")
+    p.add_argument("--center", type=float, default=FGM_CENTER,
+                   help="FgmDetector center (the gate center must be in this middle fraction of the width; 1 = anywhere)")
     p.add_argument("--threads", type=int, default=1, help="cv2.setNumThreads (1 is fastest for small frames)")
     p.add_argument("--log", help="write passes and laps to this CSV file")
     p.add_argument("--headless", action="store_true", help="no window; print laps only")
@@ -235,6 +242,7 @@ def main(argv=None):
     a = p.parse_args(argv)
 
     size = None if a.size.lower() == "none" else tuple(int(v) for v in a.size.lower().split("x"))
+    crop = None if a.crop.lower() == "none" else (lambda w, h: w / h)(*(float(v) for v in a.crop.split(":")))
     cv2.setNumThreads(a.threads)
     cap = None
     if a.camera is None or a.list_cameras:
@@ -266,7 +274,7 @@ def main(argv=None):
     if not cap.isOpened():
         raise SystemExit(f"Cannot open {a.camera}")
     video_fps = cap.get(cv2.CAP_PROP_FPS) or 30
-    det = FgmDetector(a.line_step, a.min_lines, a.min_size_pct, a.tol)
+    det = FgmDetector(a.line_step, a.min_lines, a.min_size_pct, a.tol, a.center)
     timer = LapTimer(a.flicker_ms, a.min_lap)
     log = None
     if a.log:
@@ -288,6 +296,8 @@ def main(argv=None):
             frame_n += 1
             fps = 0.9 * fps + 0.1 / max(now - last_frame_wall, 1e-6) if frame_n > 1 else 0.0
             last_frame_wall = now
+            if crop:
+                frame = crop_aspect(frame, crop)
             if size:
                 frame = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
             s = time.perf_counter()
