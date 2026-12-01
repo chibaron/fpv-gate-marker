@@ -6,7 +6,7 @@ A striped marker for FPV drone race gates, and a detector (Python / OpenCV) that
 
 ## Features
 
-- One marker on each side post of a gate. For round gates, a ring of stripes goes all the way around.
+- One marker on each side post of a gate. For round gates, a ring of stripes goes all the way around (for slow flying only).
 - Easy to make: it is just black and white vertical stripes. No printer needed — black tape on a white board works.
 - Lightweight: it only reads a few sparse horizontal lines (about 0.5–2 ms at 640×480, a fraction of ArUco).
 - Robust to blur, noise and interlace combing in analog video.
@@ -45,6 +45,7 @@ Ready-to-print files are in [print/](print/) (no Python needed):
 - [marker_fgm_ring.pdf](print/marker_fgm_ring.pdf): ring for a round gate with a 600 mm inner diameter (15 mm modules,
   870 mm outer diameter), in 10 A4 arc segments. Print at 100% (actual size), cut along the gray lines and stick them
   around the gate. [marker_fgm_ring_preview.png](print/marker_fgm_ring_preview.png) shows the whole ring.
+  **The ring is for slow flying only.** At racing speed its detection rate is poor; use the post markers there.
 
 For other sizes (e.g. a different gate diameter), make them with Python:
 

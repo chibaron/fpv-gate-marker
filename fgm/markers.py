@@ -8,6 +8,7 @@ The round gate ring (marker_fgm_ring.pdf) is a set of concentric stripes along t
 through the center crosses the left side as FGM left and the right side as FGM right, so FgmDetector reads it
 (being a circle, it reads at any tilt). It is split into arc segments that fit on A4, at actual size.
 Print at 100% (actual size). The PDF needs Pillow (pip install fpv-gate-marker[pdf]).
+The ring is for slow flying only: at racing speed its detection rate is poor (use the left/right markers).
 
 FGM の印刷用画像を作る（左右の PNG、円形ゲート用の輪の PDF）。
 
@@ -19,6 +20,7 @@ FGM の印刷用画像を作る（左右の PNG、円形ゲート用の輪の PD
 左側が FGM 左、右側が FGM 右と同じ並びになるので、FgmDetector で読める
 （円なので機体が何度傾いても読める）。A4 に入るように扇形に分けて実寸で出す。100%（実際のサイズ）で印刷する。
 PDF には Pillow が要る（pip install fpv-gate-marker[pdf]）。
+輪は低速用。レースの速さでは認識率が悪い（その場合は左右のマーカーを使う）。
 """
 from __future__ import annotations
 

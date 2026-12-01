@@ -34,7 +34,8 @@ can be as long as you like.
 
 ### 1.2 Round gate ring
 
-Concentric stripes along the ring of a round gate. From outside to inside:
+Concentric stripes along the ring of a round gate. **For slow flying only**: at racing speed its detection rate is
+poor, so use the side post markers (1.1) there. From outside to inside:
 
 **white 1 : black 3 : white 1 : black 1 : white 1 : black 1 : white 1** (modules)
 
